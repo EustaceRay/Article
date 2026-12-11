@@ -1,0 +1,64 @@
+name: Build PDF
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: article-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Compile LaTeX to PDF
+        uses: xu-cheng/latex-action@v4
+        with:
+          root_file: main.tex
+          texlive_version: 2026
+          os: debian
+          args: -pdf -file-line-error -halt-on-error -interaction=nonstopmode
+      - name: Prepare PDF
+        run: cp main.pdf article.pdf
+      - name: Upload PDF artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: article-pdf
+          path: article.pdf
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: article-pdf
+      - name: Update latest tag
+        run: |
+          git tag -f latest "$GITHUB_SHA"
+          git push origin refs/tags/latest --force
+      - name: Publish PDF to GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: PDF статьи
+          body: |
+            Автоматическая сборка LaTeX → PDF.
+            Коммит: ${{ github.sha }}
+          files: article.pdf
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true
